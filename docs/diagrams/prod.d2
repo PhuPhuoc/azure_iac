@@ -1,9 +1,9 @@
 # prod01 (name_prefix = phungela, region southafricanorth).
 # Customer-facing overview. Source of truth: environments/prod/main.tf and
-# modules/*. Public entry is Cloudflare (proposed, replaces Front Door): the
-# landing and CMS apps take no public ingress, so the only path in is through
-# the cloudflared connector running inside the Container Apps environment.
-# Regenerate with `make diagrams`; the .svg next to this file is generated.
+# modules/*. Public entry is Azure Front Door Standard (module.frontdoor). The
+# origins are the landing and CMS apps' own public ingress; Cloudflare is not
+# deployed. Regenerate with `make diagrams`; the .svg next to this file is
+# generated.
 direction: right
 
 clients: "Clients\nbrowser · admin" {
@@ -11,23 +11,21 @@ clients: "Clients\nbrowser · admin" {
   style.fill: "#ffffff"
 }
 
-cf: "Cloudflare · phungela.co.za\nreplaces Front Door" {
+afd: "Azure Front Door Standard\nafd-phungela-prod01" {
   direction: right
   style: {
-    fill: "#fff8f0"
-    stroke: "#F6821F"
+    fill: "#eef6ff"
+    stroke: "#0078D4"
     stroke-dash: 2
     font-size: 14
-    font-color: "#b35309"
+    font-color: "#004578"
   }
 
-  edge: "DNS · WAF · DDoS · TLS\nwww · cms · apex" {
-    shape: cloud
-    style: {fill: "#ffffff"; stroke: "#F6821F"}
+  landing_ep: "fde-landing-phungela-prod01\nwww · apex" {
+    style: {fill: "#ffffff"; stroke: "#0078D4"}
   }
-
-  tunnel: "Tunnel phungela-prod01\n2 connectors · outbound only" {
-    style: {fill: "#fff4e6"; stroke: "#F6821F"; font-size: 13}
+  cms_ep: "fde-cms-phungela-prod01\ncms" {
+    style: {fill: "#ffffff"; stroke: "#0078D4"}
   }
 }
 
@@ -50,17 +48,14 @@ rg: "rg-cms-prod · southafricanorth" {
     direction: right
     style: {fill: "#f6f8fa"; stroke: "#57606a"; stroke-dash: 4; font-size: 15}
 
-    cae: "cae-phungela-prod01 · internal ingress" {
+    cae: "cae-phungela-prod01 · public ingress" {
       direction: right
       style: {fill: "#eef2ff"; stroke: "#4c6ef5"; stroke-width: 2; font-size: 14}
 
-      conn: "cfd-phungela-prod01\ncloudflared" {
-        style: {fill: "#fff8f0"; stroke: "#F6821F"; stroke-width: 2; font-size: 13}
-      }
-      cms: "ca-phungela-cms-prod01\nStrapi · private" {
+      cms: "ca-phungela-cms-prod01\nStrapi · public origin" {
         style: {fill: "#ffffff"; stroke: "#4c6ef5"}
       }
-      landing: "ca-phungela-landing-prod01\nNext.js · private" {
+      landing: "ca-phungela-landing-prod01\nNext.js · public origin" {
         style: {fill: "#ffffff"; stroke: "#4c6ef5"}
       }
     }
@@ -79,21 +74,18 @@ rg: "rg-cms-prod · southafricanorth" {
   }
 }
 
-clients -> cf.edge: "https" {
-  style.stroke: "#F6821F"
+clients -> afd.landing_ep: "https" {
+  style.stroke: "#0078D4"
 }
-cf.edge -> cf.tunnel: "tunnel" {
-  style.stroke: "#F6821F"
+clients -> afd.cms_ep: "https" {
+  style.stroke: "#0078D4"
 }
 
-cf.tunnel -> rg.vnet.cae.conn: "outbound only" {
-  style: {stroke: "#F6821F"; stroke-dash: 3}
+afd.landing_ep -> rg.vnet.cae.landing: "origin · HTTPS 443" {
+  style.stroke: "#0078D4"
 }
-rg.vnet.cae.conn -> rg.vnet.cae.cms: "cms.phungela.co.za" {
-  style.stroke: "#F6821F"
-}
-rg.vnet.cae.conn -> rg.vnet.cae.landing: "www.phungela.co.za" {
-  style.stroke: "#F6821F"
+afd.cms_ep -> rg.vnet.cae.cms: "origin · HTTPS 443" {
+  style.stroke: "#0078D4"
 }
 
 rg.acr -> rg.vnet.cae.landing: "images" {
