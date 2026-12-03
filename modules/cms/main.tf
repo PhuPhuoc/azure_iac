@@ -1,5 +1,5 @@
 locals {
-  cms_app_name = "ca-${var.name_prefix}-${var.suffix}"
+  cms_app_name = "ca-${var.name_prefix}-cms-${var.suffix}"
 
   cms_image = format(
     "%s/%s:%s",
@@ -125,7 +125,7 @@ resource "azurerm_container_app" "headless_cms" {
   # provisioned, so a bad image or a rejected database credential leaves traffic
   # on the old revision and there is something to shift back to. Single revision
   # replaces the only revision in place.
-  revision_mode = "Multiple"
+  revision_mode = "Single"
 
   tags = var.tags
 
@@ -244,8 +244,8 @@ resource "azurerm_container_app" "headless_cms" {
   }
 
   template {
-    min_replicas                     = 1
-    max_replicas                     = 1
+    min_replicas                     = 2
+    max_replicas                     = 3
     termination_grace_period_seconds = 30
 
     container {

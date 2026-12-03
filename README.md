@@ -87,6 +87,34 @@ slash and no path. **Add the public domain to `blob_cors_extra_origins` as soon
 as DNS points at the landing app**, otherwise the production domain renders the
 same "NO IMAGE" cards.
 
+## Rotating credentials
+
+The ACR admin password and the Postgres admin password rotate together, with both
+Container Apps destroyed first. That order is what keeps the unknown-at-plan
+password out of the app `secret` set (`Provider produced inconsistent final
+plan`), so no phase split and no revision restart is needed:
+
+```bash
+make destroy-aca   # apps + CMS health-gate record only; secrets, DB, ACR survive
+make rotate        # az acr credential renew, then a gated apply of random_password.postgres[0]
+make check         # expect: 2 creates (apps), the health-gate record, nothing else
+make apply
+```
+
+`destroy-aca` keeps every `random_password` in state, so Strapi's APP_KEYS,
+JWT/admin/preview/encryption secrets survive it. Destroying `module.cms` instead
+rotates those too (and logs every admin out).
+
+`rotate` refuses to run while an app is still in state. Rotating with a live app
+needs two phases — rotate the server, then push the password and restart the
+revision — because a running revision keeps the password it started with.
+
+The landing image bakes `NEXT_PUBLIC_API_URL` at build time. Once the CMS app is
+recreated its FQDN changes to `ca-<prefix>-cms-<env>.<aca-default-domain>`, so
+rebuild and push landing with the new URL (and bump `landing_image_tag`), or every
+CMS-backed page and `/api/preview` fails. SMTP/Stripe secrets are rotated by
+their providers and changed in `terraform.tfvars`, not by these targets.
+
 ## Run
 
 ```bash

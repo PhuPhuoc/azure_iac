@@ -8,26 +8,35 @@
 #   ./preflight.sh dev           # dev: plans if deployed, warns if empty
 #   ./preflight.sh dev --new     # first deploy: an empty state is expected
 #   ./preflight.sh --audit prod  # re-print the gate for an existing plan only
+#   ./preflight.sh prod --rotate-db-password
+#                                # Postgres admin rotation: the plan targets
+#                                # module.postgres only and the gate allows the
+#                                # random_password replacement it needs
 #
 # Exit: 0 = plan is clean, safe to apply
 #       1 = failure, or the plan destroys/replaces/rotates something
 #       2 = not initialised / not deployed yet (not a code error)
 #
 # Deliberately no -target, -replace, -refresh=false: those hide exactly what
-# this script is looking for.
+# this script is looking for. The only exception is --rotate-db-password: the
+# new password is unknown until apply, and putting it into a container app
+# `secret` set in the same plan reproduces "Provider produced inconsistent
+# final plan", i.e. a half-rotated prod.
 
 set -euo pipefail
 
 ENV=""
 NEW_DEPLOY=0
 AUDIT=0
+ROTATE_DB=0
 for arg in "$@"; do
   case "$arg" in
     --new) NEW_DEPLOY=1 ;;
     --audit) AUDIT=1 ;;
+    --rotate-db-password) ROTATE_DB=1 ;;
     dev | prod) ENV=$arg ;;
     -h | --help)
-      sed -n "2,17p" "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -40,7 +49,7 @@ done
 case "$ENV" in
   dev | prod) ;;
   *)
-    echo "usage: $0 <dev|prod> [--new] [--audit]" >&2
+    echo "usage: $0 <dev|prod> [--new] [--audit|--rotate-db-password]" >&2
     exit 1
     ;;
 esac
@@ -50,6 +59,9 @@ DIR="$ROOT/environments/$ENV"
 PLAN="/tmp/tf-preflight-$ENV.tfplan"
 JSON="/tmp/tf-preflight-$ENV.plan.json"
 BLOCK="/tmp/tf-preflight-$ENV.block"
+# Permission to touch the Postgres admin password. Written only by
+# --rotate-db-password; an ordinary run deletes it before planning.
+ROTATE_MARK="/tmp/tf-preflight-$ENV.rotate-db"
 
 # prod is the make default, so its commands need no ENV= suffix.
 if [ "$ENV" = prod ]; then
@@ -107,26 +119,43 @@ print_env_warnings() {
 
 run_gate() {
   say "8/8 apply gate"
-  jq -r '
+  local allow_db=0
+  [ -f "$ROTATE_MARK" ] && allow_db=1
+  jq -r --argjson allow_db "$allow_db" '
     .resource_changes[]
     | select((.change.actions|join(">")) != "no-op")
-    | if (.change.actions|index("delete")) then
-        "BLOCK destroy/replace: \(.address)"
-      elif .type == "random_password" then
-        "BLOCK secret rotation: \(.address) — Strapi/Postgres would switch to a new secret"
-      elif (.type == "azurerm_postgresql_flexible_server"
-            and ((.change.before.administrator_password? // "") != (.change.after.administrator_password? // ""))) then
-        "BLOCK Postgres admin password change: \(.address) — the container app keeps the old password"
+    | . as $r
+    | if $r.type == "terraform_data" then
+        # terraform_data holds no provider resource: delete+create drops a state
+        # record and re-runs its provisioners (the CMS revision health gate).
+        # Nothing in Azure is destroyed.
+        "ALLOW state-only replacement: \($r.address)"
+      elif ($allow_db == 1 and $r.type == "random_password"
+            and $r.address == "module.postgres.random_password.postgres[0]") then
+        "ALLOW Postgres admin password rotation: \($r.address)"
+      elif ($allow_db == 1 and $r.type == "azurerm_postgresql_flexible_server"
+            and (($r.change.before.administrator_password? // "") != ($r.change.after.administrator_password? // ""))) then
+        "ALLOW Postgres admin password change: \($r.address)"
+      elif ($r.change.actions|index("delete")) then
+        "BLOCK destroy/replace: \($r.address)"
+      elif $r.type == "random_password" then
+        "BLOCK secret rotation: \($r.address) — Strapi/Postgres would switch to a new secret"
+      elif ($r.type == "azurerm_postgresql_flexible_server"
+            and (($r.change.before.administrator_password? // "") != ($r.change.after.administrator_password? // ""))) then
+        "BLOCK Postgres admin password change: \($r.address) — the container app keeps the old password"
       else empty end' "$JSON" >"$BLOCK"
 
-  if [ -s "$BLOCK" ]; then
-    sed 's/^/  /' "$BLOCK"
+  grep '^ALLOW ' "$BLOCK" | sed 's/^/  /' || true
+  grep -v '^ALLOW ' "$BLOCK" >"$BLOCK.real" || true
+
+  if [ -s "$BLOCK.real" ]; then
+    sed 's/^/  /' "$BLOCK.real"
     printf '\nThe plan destroys, replaces or rotates something. Read it:\n  %s\n  (equivalent: terraform -chdir=environments/%s show -no-color %s)\n' \
       "$SHOW_CMD" "$ENV" "$PLAN" >&2
     printf 'To proceed, change the code/variables until the plan is update-only, then re-run %s.\n' "$CHECK_CMD" >&2
     exit 1
   fi
-  echo "  no destroy/replace, no secret rotation"
+  echo "  no blocking changes"
 }
 
 if [ "$AUDIT" -eq 1 ]; then
@@ -147,6 +176,9 @@ command -v jq >/dev/null || die "jq not found in PATH"
 echo "preflight: env=$ENV dir=environments/$ENV"
 
 cd "$ROOT"
+
+# An ordinary run must never inherit a rotation permission from an earlier one.
+rm -f "$ROTATE_MARK"
 
 say "1/8 format (whole repo, modules/ included)"
 terraform fmt -check -recursive -diff ||
@@ -222,6 +254,17 @@ vf=(-input=false -lock-timeout=60s -out="$PLAN")
 [ -f terraform.tfvars ] && vf+=(-var-file=terraform.tfvars)
 [ -f secrets.tfvars ] && vf+=(-var-file=secrets.tfvars)
 
+if [ "$ROTATE_DB" -eq 1 ]; then
+  echo "  rotation mode: plan targets module.postgres only"
+  echo "  the container app secrets are pushed by the next ordinary check + apply"
+  vf+=(-target='module.postgres.random_password.postgres[0]'
+       -target='module.postgres.azurerm_postgresql_flexible_server.main')
+  if terraform state list | grep -qx 'module.postgres.random_password.postgres\[0\]'; then
+    vf+=(-replace='module.postgres.random_password.postgres[0]')
+  fi
+  : >"$ROTATE_MARK"
+fi
+
 # A missing TF_VAR_ does not fail the plan: it silently shows an env var being
 # REMOVED (STRAPI_STRIPE_SECRET_KEY, CMS_SMTP_*...) and apply then removes it.
 if env | grep -q '^TF_VAR_'; then
@@ -246,6 +289,12 @@ terraform show -json "$PLAN" >"$JSON"
 print_changes
 print_env_warnings
 run_gate
+
+if [ "$ROTATE_DB" -eq 1 ]; then
+  printf '\nOK: rotation plan is clean.\n  plan:  %s\n  apply: %s\n  then:  %s (pushes the new password into the container apps)\n' \
+    "$PLAN" "$APPLY_CMD" "$CHECK_CMD"
+  exit 0
+fi
 
 printf '\nOK: plan is clean.\n  plan:  %s\n  json:  %s\n  read:  %s\n  apply: %s\n' \
   "$PLAN" "$JSON" "$SHOW_CMD" "$APPLY_CMD"

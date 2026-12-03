@@ -51,7 +51,7 @@ resource "azurerm_container_app" "landing" {
 
   template {
     min_replicas                     = 1
-    max_replicas                     = 1
+    max_replicas                     = 2
     termination_grace_period_seconds = 30
 
     container {
