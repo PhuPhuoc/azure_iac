@@ -9,38 +9,24 @@ suffix is fixed per env: `dev01`, `prod01`.
 
 ## Diagrams
 
+Rendered from `docs/diagrams/*.d2` (D2, https://d2lang.com). The `.d2` is the
+source of truth; the `.svg` next to it is generated — edit the `.d2`, run
+`make diagrams`, commit both. `make diagrams-check` parse-checks them.
+`make diagrams-share` writes a 2x `.png` and a one-page `.pdf` next to each
+diagram for chat and print; those are build output and are git-ignored.
+
 dev — no VNet, everything over public endpoints:
 
-```mermaid
-flowchart LR
-  user((User)) --> landing["ca-cms-landing-dev01<br/>Next.js :3000"]
-  landing -- "PREVIEW_SECRET" --> cms["ca-cms-dev01<br/>Strapi :1337"]
-  user --> cms
-  acr[("ACR acrcmsdev01<br/>Basic, admin user")] -. image .-> landing
-  acr -. image .-> cms
-  cms -- "5432 sslmode=require" --> pg[("pg-cms-dev01<br/>public + firewall")]
-  cms -- "SAS" --> blob[("stcmsmediadev01<br/>container uploads")]
-```
+![dev](docs/diagrams/dev.svg)
 
-prod — same set of services, but Postgres lives inside the VNet:
+prod — same services, Postgres moved inside the VNet:
 
-```mermaid
-flowchart LR
-  dev((Dev)) -- "ssh 22" --> bastion
-  subgraph vnet["vnet-cms-prod01 · 10.60.0.0/16"]
-    bastion["vm-bastion-cms-prod01<br/>psql · pg_dump · pgweb"]
-    aca["cae-cms-prod01<br/>Container Apps + NAT"]
-    pg[("pg-cms-prod01<br/>no public access")]
-    bastion -- "5432" --> pg
-    aca -- "5432 via private DNS" --> pg
-  end
-  dev -. "tunnel 8081" .-> bastion
-  aca -- "SAS" --> blob[("stcmsmediaprod01<br/>uploads")]
-  acr[("ACR acrcmsprod01")] -. image .-> aca
-```
+![prod](docs/diagrams/prod.svg)
 
-In prod `cms` is enabled; `landing` is still commented out in
-`environments/prod/main.tf`.
+In prod both `cms` and `landing` are enabled. The diagram's Cloudflare front is
+proposed, not deployed: both apps still expose public ingress. The bastion VM is
+wired but off (`enable_bastion_vm = false`) and is not drawn; turn it on for
+`psql`/`pg_dump` when there is no other way into `snet-pg-prod01`.
 
 ## Network
 
@@ -48,7 +34,7 @@ dev: no VNet. Postgres has public access enabled, with the firewall open for
 `allowed_client_ips` plus the `0.0.0.0` Azure services rule, because the
 Container Apps here have no fixed egress IP to allow-list.
 
-prod uses `vnet-cms-prod01` and no firewall rules at all:
+prod uses `vnet-phungela-prod01` (10.60.0.0/16) and no firewall rules at all:
 
 | Subnet | CIDR | Used for |
 | --- | --- | --- |
@@ -57,7 +43,7 @@ prod uses `vnet-cms-prod01` and no firewall rules at all:
 | `snet-bastion-prod01` | 10.60.2.0/27 | Bastion VM, port 22 only |
 
 Postgres resolves through the private DNS zone
-`cms-prod01.postgres.database.azure.com`. ACA egresses through NAT with a
+`phungela-prod01.postgres.database.azure.com`. ACA egresses through NAT with a
 static public IP (`aca_egress_ip`). ACR and Blob remain public endpoints.
 
 ## Media (Blob Storage) and CORS

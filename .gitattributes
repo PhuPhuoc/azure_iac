@@ -1,0 +1,2 @@
+# Generated diagrams: review the .d2 source, not the SVG blob.
+docs/diagrams/*.svg linguist-generated=true

@@ -1,0 +1,84 @@
+# dev01: deliberately flat — no VNet, no NAT, Postgres on a public endpoint
+# behind firewall rules. Source: environments/dev/main.tf — regenerate with
+# `make diagrams`.
+direction: right
+
+clients: Clients {
+  shape: person
+  style.fill: "#ffffff"
+}
+
+rg: rg-cms-dev01 {
+  style: {
+    fill: transparent
+    stroke: "#8b949e"
+    stroke-dash: 2
+    font-size: 14
+    font-color: "#57606a"
+  }
+
+  acr: acr-cms-dev01\nBasic · admin user {
+    icon: ./icons/acr.svg
+    style: {fill: "#e7f5ff"; stroke: "#1971c2"}
+  }
+
+  cae: cae-cms-dev01 {
+    style: {fill: "#eef2ff"; stroke: "#4c6ef5"; stroke-width: 2; font-size: 14}
+
+    landing: landing\nNext.js :3000 {
+      style: {fill: "#ffffff"; stroke: "#4c6ef5"}
+    }
+    cms: cms · Strapi :1337 {
+      style: {fill: "#ffffff"; stroke: "#4c6ef5"}
+    }
+  }
+
+  pg: pg-cms-dev01\nPostgres 16 · public {
+    icon: ./icons/postgres.svg
+    shape: cylinder
+    style: {fill: "#fff4e6"; stroke: "#e8590c"}
+  }
+
+  fw: firewall rules\nclient IPs + Azure services {
+    shape: hexagon
+    style: {fill: "#f1f3f5"; stroke: "#868e96"; font-size: 13}
+  }
+
+  blob: stphungelamediadev01\nBlob · uploads {
+    icon: ./icons/blob.svg
+    shape: cylinder
+    style: {fill: "#ebfbee"; stroke: "#2f9e44"}
+  }
+}
+
+clients -> rg.cae.landing: https {
+  style.stroke: "#4c6ef5"
+}
+clients -> rg.cae.cms: https {
+  style.stroke: "#4c6ef5"
+}
+
+rg.acr -> rg.cae.cms: image {
+  style: {stroke: "#1971c2"; stroke-dash: 3}
+}
+rg.acr -> rg.cae.landing: image {
+  style: {stroke: "#1971c2"; stroke-dash: 3}
+}
+
+rg.cae.cms -> rg.cae.landing: preview {
+  style: {stroke: "#4c6ef5"; stroke-dash: 3}
+}
+
+rg.cae.cms -> rg.pg: "5432 · sslmode=require" {
+  style.stroke: "#e8590c"
+}
+rg.fw -> rg.pg: allow {
+  style: {stroke: "#868e96"; stroke-dash: 3}
+}
+
+rg.cae.cms -> rg.blob: "SAS write" {
+  style.stroke: "#2f9e44"
+}
+rg.cae.landing -> rg.blob: "CORS read" {
+  style: {stroke: "#2f9e44"; stroke-dash: 3}
+}

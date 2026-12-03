@@ -19,8 +19,15 @@ VARS := -var-file=terraform.tfvars $(if $(wildcard $(DIR)/secrets.tfvars),-var-f
 # Only printed when the caller needs a non-default env.
 ENV_HINT := $(if $(filter prod,$(ENV)),, ENV=$(ENV))
 
+D2 := d2
+# TALA routes edges orthogonally and keeps container frames tight; dagre is the
+# d2 default and turns to spaghetti once containers are involved.
+DIAGRAM_LAYOUT ?= tala
+DIAGRAMS := $(wildcard docs/diagrams/*.d2)
+
 .PHONY: help check check-dev check-prod show apply apply-dev apply-prod fmt clean \
-        destroy-aca rotate apply-cms
+        destroy-aca rotate apply-cms diagrams diagrams-check diagrams-fmt \
+        diagrams-share
 
 help: ## list targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -138,3 +145,22 @@ clean: ## remove the temporary plan/json files in /tmp
 	rm -f /tmp/tf-preflight-*.tfplan /tmp/tf-preflight-*.plan.json \
 	  /tmp/tf-preflight-*.block /tmp/tf-preflight-*.block.real \
 	  /tmp/tf-preflight-*.rotate-db /tmp/tf-destroy-aca-*.tfplan /tmp/tf-apply-cms-*
+
+# Diagrams: docs/diagrams/*.d2 is the source, the .svg next to it is generated
+# and committed so GitHub renders it. Install d2 once: https://d2lang.com
+diagrams: ## render docs/diagrams/*.d2 to SVG (rewrites the committed .svg)
+	@command -v $(D2) >/dev/null || { echo "$(D2) not installed: https://d2lang.com"; exit 1; }
+	@for f in $(DIAGRAMS); do \
+		$(D2) --layout $(DIAGRAM_LAYOUT) --pad 40 "$$f" "$${f%.d2}.svg" || exit 1; \
+	done
+
+diagrams-check: ## parse-check every diagram (no writes)
+	@command -v $(D2) >/dev/null || { echo "$(D2) not installed: https://d2lang.com"; exit 1; }
+	@for f in $(DIAGRAMS); do $(D2) validate "$$f" >/dev/null || exit 1; done
+	@echo "diagrams: $$(echo $(DIAGRAMS) | wc -w) file(s) valid"
+
+diagrams-share: ## render PNG (2x) + PDF copies for chat/print (needs Chrome)
+	@bash docs/diagrams/share.sh
+
+diagrams-fmt: ## rewrite docs/diagrams/*.d2 in canonical formatting
+	@for f in $(DIAGRAMS); do $(D2) fmt "$$f" || exit 1; done

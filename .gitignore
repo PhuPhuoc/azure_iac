@@ -32,3 +32,7 @@ terraform.rc
 
 # Reviewed bootstrap SQL is configuration, not data.
 !environments/*/bootstrap/*.sql
+
+# Rendered share copies (WhatsApp / decks); the .d2 is the source, the .svg is committed.
+docs/diagrams/*.png
+docs/diagrams/*.pdf
