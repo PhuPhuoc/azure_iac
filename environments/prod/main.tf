@@ -6,6 +6,11 @@ locals {
   suffix    = "prod01"
   tags      = { project = "phungela", managed_by = "tf", env = "prod" }
   acr_repos = { cms = "cms", landing = "landing" }
+
+  # Stable public app hostnames, built the same way modules/cms and
+  # modules/landing build their url outputs. Front Door points at these.
+  cms_host     = "ca-${var.name_prefix}-cms-${local.suffix}.${module.aca.default_domain}"
+  landing_host = "ca-${var.name_prefix}-landing-${local.suffix}.${module.aca.default_domain}"
 }
 
 module "vnet" {
@@ -93,13 +98,17 @@ module "blob" {
   location            = var.location
   tags                = local.tags
 
-  # The landing app is the only browser origin that reads blobs (WebGL
-  # textures). Built from module.aca's default domain rather than
-  # module.landing.url on purpose: landing already depends on cms, which
-  # depends on blob, so feeding blob from landing would close a cycle. Extra
-  # entries (real domain, local Strapi runs) come from terraform.tfvars.
+  # The landing app is the only browser origin that reads blobs, and its
+  # canvas/WebGL loaders set crossOrigin="anonymous", so the Origin header must
+  # match. Two origins are live at once: the Front Door endpoint (public entry
+  # point) and the Container App host behind it (ingress stays public). Built
+  # from module.aca / module.frontdoor rather than module.landing.url on
+  # purpose: landing depends on cms, which depends on blob, so feeding blob
+  # from landing would close a cycle; frontdoor depends on aca only. Extra
+  # entries (custom domain, local Strapi runs) come from terraform.tfvars.
   cors_allowed_origins = concat(
     ["https://ca-${var.name_prefix}-landing-${local.suffix}.${module.aca.default_domain}"],
+    var.enable_frontdoor ? ["https://${module.frontdoor[0].endpoint_host_names["landing"]}"] : [],
     var.blob_cors_extra_origins,
   )
 }
@@ -163,3 +172,36 @@ module "landing" {
   preview_secret = module.cms.preview_secret
 }
 
+module "frontdoor" {
+  source = "../../modules/frontdoor"
+  count  = var.enable_frontdoor ? 1 : 0
+
+  name_prefix         = var.name_prefix
+  suffix              = local.suffix
+  resource_group_name = data.azurerm_resource_group.main.name
+  tags                = local.tags
+
+  endpoints = {
+    landing = {
+      origin = { host_name = local.landing_host }
+
+      custom_domains = {
+        for host, cfg in var.frontdoor_landing_custom_domains : host => {
+          host_name   = host
+          dns_zone_id = cfg.dns_zone_id
+        }
+      }
+    }
+
+    cms = {
+      origin = { host_name = local.cms_host }
+
+      custom_domains = {
+        for host, cfg in var.frontdoor_cms_custom_domains : host => {
+          host_name   = host
+          dns_zone_id = cfg.dns_zone_id
+        }
+      }
+    }
+  }
+}

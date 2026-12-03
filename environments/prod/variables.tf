@@ -147,6 +147,49 @@ variable "acr_admin_enabled" {
   default     = true
 }
 
+# Azure Front Door Standard. Additive: it creates a profile, one endpoint per
+# app, and points at the existing public Container Apps origins. It does not
+# change the apps, their ingress, DNS or certificates until a custom domain is
+# configured and DNS is cut over.
+
+variable "enable_frontdoor" {
+  description = "Create the Front Door Standard profile and one endpoint per public app."
+  type        = bool
+  default     = true
+}
+
+variable "frontdoor_landing_custom_domains" {
+  description = "Public host names served by the landing endpoint, keyed by host name. Set dns_zone_id only when the zone is in Azure DNS; otherwise create the _dnsauth TXT and CNAME from the terraform output."
+  type = map(object({
+    dns_zone_id = optional(string)
+  }))
+  default = {}
+
+  validation {
+    condition = alltrue([
+      for host in keys(var.frontdoor_landing_custom_domains) :
+      can(regex("^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$", host))
+    ])
+    error_message = "Keys must be lower-case DNS host names without a scheme, path or trailing dot."
+  }
+}
+
+variable "frontdoor_cms_custom_domains" {
+  description = "Public host names served by the CMS endpoint, keyed by host name. Set dns_zone_id only when the zone is in Azure DNS."
+  type = map(object({
+    dns_zone_id = optional(string)
+  }))
+  default = {}
+
+  validation {
+    condition = alltrue([
+      for host in keys(var.frontdoor_cms_custom_domains) :
+      can(regex("^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$", host))
+    ])
+    error_message = "Keys must be lower-case DNS host names without a scheme, path or trailing dot."
+  }
+}
+
 # Headless CMS (Container App)
 
 variable "cms_image_tag" {

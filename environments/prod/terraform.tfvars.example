@@ -22,6 +22,25 @@ enable_bastion_vm = false
 acr_sku_name      = "Basic"
 acr_admin_enabled = true
 
+# Azure Front Door Standard. Additive: the Container Apps keep their public
+# ingress, so this creates a second public path and changes no running service.
+# With no custom domains only the *.azurefd.net endpoints exist, which is enough
+# to test before DNS is cut over.
+enable_frontdoor = true
+
+# Custom host names per endpoint, keyed by the public host name. Leave the maps
+# empty until DNS is ready. dns_zone_id is only for zones in Azure DNS; with an
+# external DNS provider create _dnsauth.<host> TXT (value from the
+# frontdoor_custom_domain_validation output) and CNAME <host> -> endpoint host.
+# An apex domain needs CNAME flattening/ALIAS support at the DNS provider.
+# frontdoor_landing_custom_domains = {
+#   "www.example.com" = {}
+#   "example.com"     = {}
+# }
+# frontdoor_cms_custom_domains = {
+#   "cms.example.com" = {}
+# }
+
 # Headless CMS
 # Pin a release tag, not latest, so a rollback is just an older tag.
 cms_image_tag = "latest"

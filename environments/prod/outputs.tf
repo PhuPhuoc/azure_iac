@@ -126,6 +126,26 @@ output "aca_egress_ip" {
   value       = module.vnet.nat_public_ip
 }
 
+output "frontdoor_profile_id" {
+  description = "Front Door profile resource ID. Null when enable_frontdoor is false."
+  value       = one(module.frontdoor[*].profile_id)
+}
+
+output "frontdoor_fdid" {
+  description = "X-Azure-FDID header value. Reject origin requests that do not carry it to keep traffic on Front Door."
+  value       = one(module.frontdoor[*].profile_resource_guid)
+}
+
+output "frontdoor_endpoint_host_names" {
+  description = "Default *.azurefd.net host name per endpoint, keyed landing/cms. Usable before custom domains exist."
+  value       = one(module.frontdoor[*].endpoint_host_names)
+}
+
+output "frontdoor_custom_domain_validation" {
+  description = "Custom domain host names and their _dnsauth validation tokens. Null when no custom domains are configured."
+  value       = one(module.frontdoor[*].custom_domains)
+}
+
 output "bastion_public_ip" {
   description = "Public address of the bastion VM. Null when enable_bastion_vm is false."
   value       = one(module.bastion[*].public_ip_address)
