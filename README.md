@@ -23,10 +23,40 @@ prod — same services, Postgres moved inside the VNet:
 
 ![prod](docs/diagrams/prod.svg)
 
-In prod both `cms` and `landing` are enabled. The diagram's Cloudflare front is
-proposed, not deployed: both apps still expose public ingress. The bastion VM is
+In prod both `cms` and `landing` are enabled. The diagram shows the Azure Front
+Door Standard front (Cloudflare is not deployed); both apps keep public ingress,
+so their `*.azurecontainerapps.io` URLs continue to work. The bastion VM is
 wired but off (`enable_bastion_vm = false`) and is not drawn; turn it on for
 `psql`/`pg_dump` when there is no other way into `snet-pg-prod01`.
+
+## Azure Front Door Standard
+
+`module.frontdoor` (`enable_frontdoor = true`) adds one profile and one endpoint
+per app in prod: `fde-landing-phungela-prod01` and `fde-cms-phungela-prod01`.
+Each endpoint routes `/*` to the app's public Container Apps FQDN, so the change
+is additive: no Container App is recreated, restarted, or switched to internal
+ingress.
+
+After apply, `frontdoor_endpoint_host_names` gives the two
+`*.z03.azurefd.net` host names. Test the origin path through Front Door there
+before touching DNS. Custom domains are opt-in with
+`frontdoor_landing_custom_domains` / `frontdoor_cms_custom_domains`; without an
+Azure DNS zone, create the `_dnsauth` TXT from
+`frontdoor_custom_domain_validation` and a CNAME to the endpoint host.
+
+Notes:
+
+- Health probes are disabled per endpoint. A Front Door probe only accepts
+  HTTP 200, and Strapi's `/_health` answers 204, so a probe would mark a healthy
+  origin unhealthy. With one origin per group a probe adds no failover value.
+- Caching is disabled. Strapi admin/API and the Next.js server routes must not
+  be cached at the edge; enable it per route later if static assets need it.
+- Standard does not support Private Link origins, so the origins stay public.
+  To enforce the Front Door path use `frontdoor_fdid` in an app-side check, and
+  optionally allow only `AzureFrontDoor.Backend` on Container Apps ingress — do
+  that as a separate change, it restarts the apps.
+- Base fee is $35/month plus request and data transfer; see
+  `docs/prod-costs.md`.
 
 ## Network
 
@@ -65,13 +95,16 @@ That rule is managed by `modules/blob` (`blob_properties.cors_rule`) and fed by
 | Env | Origin |
 | --- | --- |
 | both | `https://ca-<prefix>-landing-<env>.<aca-default-domain>` |
+| prod | `https://<frontdoor-landing-endpoint>.z03.azurefd.net`, read from `module.frontdoor.endpoint_host_names["landing"]` when `enable_frontdoor` is true |
 | dev | `http://localhost:3000` (local `next dev` against the dev account) |
 | both | every entry in `blob_cors_extra_origins` in `terraform.tfvars` |
 
 Azure matches the `Origin` header byte for byte, so entries have no trailing
-slash and no path. **Add the public domain to `blob_cors_extra_origins` as soon
-as DNS points at the landing app**, otherwise the production domain renders the
-same "NO IMAGE" cards.
+slash and no path. The Front Door origin is derived, never hard-coded: endpoint
+host names carry a generated suffix and would go stale after a rebuild. **Add
+each custom domain mapped to the landing endpoint to
+`blob_cors_extra_origins` as soon as DNS points at it**, otherwise that domain
+renders the same "NO IMAGE" cards while `*.azurefd.net` keeps working.
 
 ## Rotating credentials
 

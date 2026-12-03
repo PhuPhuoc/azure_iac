@@ -12,7 +12,8 @@ Azure Retail Prices API ngày 2026-11-14; cấu hình đọc từ `az` ngày 202
 | --- | --- | --- |
 | PostgreSQL `pg-phungela-prod01` | `Standard_D2ds_v5` 2 vCore, 32 GiB `Premium_LRS`, HA `Disabled`, backup 35 ngày | 176.38 |
 | NAT gateway | Standard, gắn subnet ACA | 32.85 |
-| Container App `ca-phungela-prod01` (CMS) | 1 vCPU / 2 GiB, 1 replica | 22.03 – 73.44 |
+| Azure Front Door Standard `afd-phungela-prod01` | 1 profile, base fee (request/data transfer tính riêng) | 35.00 |
+| Container App `ca-phungela-cms-prod01` (CMS) | 1 vCPU / 2 GiB, 1 replica | 22.03 – 73.44 |
 | Container App `ca-phungela-landing-prod01` | 0.5 vCPU / 1 GiB, 1 replica | 11.83 – 39.42 |
 | ACR `acrphungelaprod01` | Basic, 10 GiB included | 5.00 |
 | Public IP (NAT) | Standard, static | 3.65 |
@@ -20,10 +21,10 @@ Azure Retail Prices API ngày 2026-11-14; cấu hình đọc từ `az` ngày 202
 | Log Analytics `log-phungela-prod01` | PerGB2018, retention 30 ngày | 0.20 |
 | Blob `stphungelamediaprod01` | Standard_LRS Hot, container `uploads` | ~0.00 |
 | Bastion | tắt (`enable_bastion_vm = false`) | 0.00 |
-| **Tổng** | | **252.44 – 331.44** |
+| **Tổng** | | **287.44 – 366.44** |
 
-Traffic thấp (Strapi + landing ít request) chạy thực tế **~$252/tháng**, gần mức
-sàn; $218.58 trong đó (87%) là hạ tầng 24/7, không phụ thuộc traffic.
+Traffic thấp (Strapi + landing ít request) chạy thực tế **~$287/tháng**, gần mức
+sàn; $253.58 trong đó (88%) là hạ tầng 24/7, không phụ thuộc traffic.
 
 Hai Container App dùng chung environment `cae-phungela-prod01` (chỉ workload
 profile `Consumption`) nên không có phí plan management. Container App tính
@@ -38,6 +39,9 @@ chung.
 | --- | --- |
 | Egress Internet | 100 GB đầu miễn phí, sau đó $0.12/GB |
 | NAT data processed | $0.045/GB |
+| Front Door requests (Zone 7) | $0.0108/10k, 250 triệu đầu |
+| Front Door edge → client (Zone 7) | $0.11/GB, 10 TB đầu |
+| Front Door edge → origin (Zone 7) | $0.06/GB |
 | Blob operations | ghi $0.06/10k, đọc $0.004/10k |
 | Log Analytics ingest | $3.36/GB |
 | PG backup vượt 32 GiB | $0.113/GB-tháng |
